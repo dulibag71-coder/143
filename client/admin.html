@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>관리자 승인 시스템</title>
+    <link rel="stylesheet" href="css/style.css">
+    <style>
+        .container { max-width: 800px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>관리자 승인 패널</h1>
+        <div id="login-section">
+            <div class="input-group">
+                <label>관리자 비밀번호</label>
+                <input type="password" id="admin-pw">
+            </div>
+            <button onclick="loadPendingList()">접속</button>
+        </div>
+
+        <div id="admin-section" style="display:none;">
+            <div style="display:flex; justify-content: space-between; align-items: center; margin-bottom: 20px; background: #2a2a35; padding: 15px; border-radius: 8px;">
+                <div>
+                    <label>공연 곡 선택:</label>
+                    <select id="song-select" style="padding: 8px; border-radius: 4px; background: #1e1e26; color: white; border: 1px solid #444;">
+                        <option value="assets/audio/song1.mp3">메인 곡 (노래1)</option>
+                        <option value="assets/audio/song2.mp3">서브 곡 1 (제목없음 1)</option>
+                        <option value="assets/audio/song3.mp3">서브 곡 2 (제목없음 2)</option>
+                        <option value="assets/audio/song4.mp3">서브 곡 3 (제목없음 3)</option>
+                    </select>
+                </div>
+                <button onclick="startConcert()" style="width: auto; background: #ff4444; margin: 0;">공연 시작 브로드캐스트</button>
+            </div>
+            <h3>대기 중인 신청 목록</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>참가자명</th>
+                        <th>입금자명</th>
+                        <th>신청시간</th>
+                        <th>작업</th>
+                    </tr>
+                </thead>
+                <tbody id="pending-list"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <script>
+        let adminPassword = '';
+
+        async function loadPendingList() {
+            adminPassword = document.getElementById('admin-pw').value;
+            const res = await fetch('/api/admin/pending', {
+                headers: { 'admin-password': adminPassword }
+            });
+
+            if(res.status === 403) return alert('비밀번호가 틀렸습니다.');
+            
+            const data = await res.json();
+            document.getElementById('login-section').style.display = 'none';
+            document.getElementById('admin-section').style.display = 'block';
+
+            const tbody = document.getElementById('pending-list');
+            tbody.innerHTML = '';
+            data.forEach(user => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td>${user.id}</td>
+                    <td>${user.name}</td>
+                    <td>${user.depositor_name}</td>
+                    <td>${new Date(user.created_at).toLocaleString()}</td>
+                    <td><button onclick="approveUser(${user.id})" style="padding: 5px 10px;">승인</button></td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        async function approveUser(id) {
+            const res = await fetch('/api/admin/approve', {
+                method: 'POST',
+                headers: { 
+                    'Content-Type': 'application/json',
+                    'admin-password': adminPassword
+                },
+                body: JSON.stringify({ id })
+            });
+            const data = await res.json();
+            if(data.success) {
+                alert('승인 완료! 토큰: ' + data.token);
+                loadPendingList();
+            }
+        }
+
+        function startConcert() {
+            const songUrl = document.getElementById('song-select').value;
+            const ws = new WebSocket(`ws://${location.host}`);
+            ws.onopen = () => {
+                ws.send(JSON.stringify({ 
+                    type: 'START_CONCERT',
+                    songUrl: songUrl
+                }));
+                alert('공연 시작 신호를 보냈습니다: ' + songUrl);
+                ws.close();
+            };
+        }
+    </script>
+</body>
+</html>
